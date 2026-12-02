@@ -1,0 +1,27 @@
+services:
+  arangodb:
+    image: arangodb/arangodb:3.12
+    container_name: depguard-arangodb
+    restart: unless-stopped
+    environment:
+      ARANGO_ROOT_PASSWORD: rootpass
+    ports:
+      - "8529:8529"
+    command: ["arangod", "--experimental-vector-index=true"]
+    volumes:
+      - arangodb_data:/var/lib/arangodb3
+      - arangodb_apps:/var/lib/arangodb3-apps
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "arangosh --server.endpoint tcp://127.0.0.1:8529 --server.username root --server.password rootpass --javascript.execute-string 'db._version()' || exit 1",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 15s
+
+volumes:
+  arangodb_data:
+  arangodb_apps:

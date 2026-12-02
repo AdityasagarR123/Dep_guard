@@ -1,0 +1,21 @@
+services:
+  - type: web
+    name: depguard-api
+    runtime: python
+    plan: standard
+    buildCommand: pip install -r backend/requirements.txt
+    startCommand: uvicorn backend.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /api/health
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.11.9"
+      - key: HF_HUB_DISABLE_IMPLICIT_TOKEN
+        value: "1"
+      - key: ARANGO_DB
+        value: "oss_shield"
+      - key: ARANGO_USER
+        value: "root"
+      - key: ARANGO_URL
+        sync: false
+      - key: ARANGO_PASSWORD
+        sync: false
