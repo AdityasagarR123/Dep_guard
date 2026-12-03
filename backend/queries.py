@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import logging
+import os
+import time
 from collections import defaultdict, deque
 from typing import Any, Optional
 
@@ -11,8 +13,29 @@ from arango.database import StandardDatabase
 from backend.db import get_db, make_pkg_key
 from backend.init_db import VECTOR_INDEX_NAME, VIEW_NAME
 from backend.ingest import normalize_pkg_name
+from backend.snapshot_store import get_snapshot_store
 
 logger = logging.getLogger("depguard.queries")
+
+_ARANGO_UNAVAILABLE_UNTIL = 0.0
+
+
+def is_arango_live(db: Optional[StandardDatabase] = None) -> bool:
+    """Return True if ArangoDB is reachable; caches unreachable state briefly to avoid retry latency."""
+    global _ARANGO_UNAVAILABLE_UNTIL
+    if os.getenv("RENDER") and not os.getenv("ARANGO_URL"):
+        return False
+    now = time.monotonic()
+    if now < _ARANGO_UNAVAILABLE_UNTIL:
+        return False
+    try:
+        target_db = db or get_db()
+        target_db.version()
+        return True
+    except Exception as exc:
+        logger.warning("ArangoDB unreachable (%s); using snapshot fallback if available", exc)
+        _ARANGO_UNAVAILABLE_UNTIL = now + 30.0
+        return False
 
 
 def compute_risk_level(pkg: dict[str, Any], has_typosquat_flag: bool = False) -> str:
@@ -35,6 +58,12 @@ def _strip_embedding(doc: dict[str, Any]) -> dict[str, Any]:
 
 def get_health_stats(db: Optional[StandardDatabase] = None) -> dict[str, Any]:
     """Verify ArangoDB connectivity and return collection & index counts."""
+    if not is_arango_live(db):
+        store = get_snapshot_store()
+        if store is not None:
+            return store.health_stats()
+        raise RuntimeError("ArangoDB unavailable and no snapshot fallback found")
+
     if db is None:
         db = get_db()
 
@@ -49,6 +78,7 @@ def get_health_stats(db: Optional[StandardDatabase] = None) -> dict[str, Any]:
 
     return {
         "status": "ok",
+        "backend_mode": "arangodb_live",
         "arangodb_version": version,
         "database": db.name,
         "counts": {
@@ -71,6 +101,12 @@ def search_packages(
     db: Optional[StandardDatabase] = None,
 ) -> list[dict[str, Any]]:
     """Search packages by prefix, substring, or Levenshtein fuzzy match via pkg_search_view + packages."""
+    if not is_arango_live(db):
+        store = get_snapshot_store()
+        if store is not None:
+            return store.search_packages(query=query, ecosystem=ecosystem, limit=limit)
+        raise RuntimeError("ArangoDB unavailable")
+
     if db is None:
         db = get_db()
 
@@ -124,6 +160,12 @@ def get_package_graph(
     db: Optional[StandardDatabase] = None,
 ) -> Optional[dict[str, Any]]:
     """Traverse OUTBOUND depends_on (1..depth) and maintained_by (1..1) and return layered React Flow graph."""
+    if not is_arango_live(db):
+        store = get_snapshot_store()
+        if store is not None:
+            return store.get_package_graph(ecosystem=ecosystem, name=name, depth=depth)
+        raise RuntimeError("ArangoDB unavailable")
+
     if db is None:
         db = get_db()
 
@@ -293,6 +335,12 @@ def get_blast_radius(
     db: Optional[StandardDatabase] = None,
 ) -> Optional[dict[str, Any]]:
     """Compute INBOUND transitive dependents up to max_depth hops."""
+    if not is_arango_live(db):
+        store = get_snapshot_store()
+        if store is not None:
+            return store.get_blast_radius(ecosystem=ecosystem, name=name, max_depth=max_depth)
+        raise RuntimeError("ArangoDB unavailable")
+
     if db is None:
         db = get_db()
 
@@ -360,6 +408,12 @@ def get_typosquats(
     db: Optional[StandardDatabase] = None,
 ) -> Optional[dict[str, Any]]:
     """Hybrid ArangoSearch (LEVENSHTEIN_MATCH) + Vector Cosine Similarity typosquat & clone radar."""
+    if not is_arango_live(db):
+        store = get_snapshot_store()
+        if store is not None:
+            return store.get_typosquats(ecosystem=ecosystem, name=name)
+        raise RuntimeError("ArangoDB unavailable")
+
     if db is None:
         db = get_db()
 
@@ -509,6 +563,12 @@ def analyze_lockfile_packages(
     db: Optional[StandardDatabase] = None,
 ) -> dict[str, Any]:
     """Run transitive dependency + OSV + typosquat risk audit over parsed lockfile packages."""
+    if not is_arango_live(db):
+        store = get_snapshot_store()
+        if store is not None:
+            return store.analyze_lockfile_packages(ecosystem=ecosystem, direct_deps=direct_deps)
+        raise RuntimeError("ArangoDB unavailable")
+
     if db is None:
         db = get_db()
 

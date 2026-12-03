@@ -10,10 +10,11 @@
 
 ## Live Deployment
 
+- **Next.js Frontend (Vercel):** [`https://dep-guard-woad.vercel.app`](https://dep-guard-woad.vercel.app)
 - **FastAPI Backend (Render):** [`https://depguard-api.onrender.com`](https://depguard-api.onrender.com)
+  - Swagger Docs: [`https://depguard-api.onrender.com/docs`](https://depguard-api.onrender.com/docs)
   - Health endpoint: [`https://depguard-api.onrender.com/api/health`](https://depguard-api.onrender.com/api/health)
-  - Note: The Render service requires `ARANGO_URL` and `ARANGO_PASSWORD` pointing to a live ArangoDB 3.12 instance (with `--experimental-vector-index=true`) to serve database queries in production.
-- **Next.js Frontend (Vercel):** Deployed from `frontend/` with `NEXT_PUBLIC_API_URL=https://depguard-api.onrender.com`
+  - Note: When `ARANGO_URL` is configured to a live ArangoDB 3.12 instance (`--experimental-vector-index=true`), `/api/health` runs in `arangodb_live` mode; if `ARANGO_URL` is not configured in cloud hosting, the API automatically serves the exported 249-package crawled dataset in `snapshot_fallback` mode with live PyPI/npm/OSV lockfile lookups.
 
 ---
 

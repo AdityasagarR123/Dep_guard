@@ -19,8 +19,10 @@ from backend.queries import (
     get_health_stats,
     get_package_graph,
     get_typosquats,
+    is_arango_live,
     search_packages,
 )
+from backend.snapshot_store import get_snapshot_store
 
 logging.basicConfig(
     level=logging.INFO,
@@ -82,6 +84,17 @@ def _parse_package_json(raw_text: str) -> list[dict[str, str]]:
                 seen.add(norm)
                 deps.append({"name": norm, "spec": str(spec or "*")})
     return deps
+
+
+@app.get("/")
+def api_root() -> dict[str, Any]:
+    """Service root endpoint so direct visits return status and API links."""
+    return {
+        "service": "DepGuard Supply-Chain Security API",
+        "status": "ok",
+        "docs": "/docs",
+        "health": "/api/health",
+    }
 
 
 @app.get("/api/health")
@@ -162,26 +175,40 @@ async def api_scan_lockfile(file: UploadFile = File(...)) -> dict[str, Any]:
     if not direct_deps:
         raise HTTPException(status_code=400, detail="No dependencies found in uploaded file")
 
-    db = get_db()
-    packages_col = db.collection("packages")
-    missing_seeds: list[tuple[str, str]] = []
-    for dep in direct_deps:
-        p_key = make_pkg_key(ecosystem, dep["name"])
-        if not packages_col.has(p_key):
-            missing_seeds.append((ecosystem, dep["name"]))
-
     newly_ingested_count = 0
-    if missing_seeds:
-        logger.info("On-the-fly ingesting %d missing packages from %s", len(missing_seeds), filename)
-        ingest_stats = await crawl_and_ingest(
-            seeds=missing_seeds,
-            depth=1,
-            include_synthetic=False,
-            max_packages=60,
-        )
-        newly_ingested_count = ingest_stats.get("packages", 0)
+    if is_arango_live():
+        db = get_db()
+        packages_col = db.collection("packages")
+        missing_seeds: list[tuple[str, str]] = []
+        for dep in direct_deps:
+            p_key = make_pkg_key(ecosystem, dep["name"])
+            if not packages_col.has(p_key):
+                missing_seeds.append((ecosystem, dep["name"]))
 
-    audit = analyze_lockfile_packages(ecosystem=ecosystem, direct_deps=direct_deps, db=db)
+        if missing_seeds:
+            logger.info("On-the-fly ingesting %d missing packages from %s", len(missing_seeds), filename)
+            ingest_stats = await crawl_and_ingest(
+                seeds=missing_seeds,
+                depth=1,
+                include_synthetic=False,
+                max_packages=60,
+            )
+            newly_ingested_count = ingest_stats.get("packages", 0)
+
+        audit = analyze_lockfile_packages(ecosystem=ecosystem, direct_deps=direct_deps, db=db)
+    else:
+        store = get_snapshot_store()
+        if store is None:
+            raise HTTPException(status_code=503, detail="Database and snapshot fallback unavailable")
+        missing_seeds = [
+            (ecosystem, dep["name"])
+            for dep in direct_deps
+            if not store.has_package(make_pkg_key(ecosystem, dep["name"]))
+        ]
+        if missing_seeds:
+            newly_ingested_count = await store.ingest_missing_live(missing_seeds)
+        audit = store.analyze_lockfile_packages(ecosystem=ecosystem, direct_deps=direct_deps)
+
     audit["filename"] = file.filename or filename
     audit["newly_ingested_count"] = newly_ingested_count
     return audit
