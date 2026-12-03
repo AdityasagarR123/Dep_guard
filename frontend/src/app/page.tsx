@@ -10,7 +10,10 @@ import {
 } from "lucide-react";
 import { DependencyGraph } from "@/components/DependencyGraph";
 import { LockfileDropzone } from "@/components/LockfileDropzone";
-import { PackageForensicsPanel } from "@/components/PackageForensicsPanel";
+import {
+  PackageForensicsPanel,
+  type PanelMode,
+} from "@/components/PackageForensicsPanel";
 import {
   getBlastRadius,
   getHealth,
@@ -57,6 +60,7 @@ export default function HomePage() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [scannerOpen, setScannerOpen] = useState(false);
+  const [panelMode, setPanelMode] = useState<PanelMode>("split");
 
   // Sync dark class on <html>
   useEffect(() => {
@@ -161,7 +165,7 @@ export default function HomePage() {
       : null;
 
   return (
-    <div className="flex h-screen flex-col overflow-hidden bg-[#F6F6F3] dark:bg-[#0E1522] text-[#0B1220] dark:text-white">
+    <div className="flex min-h-screen lg:h-screen flex-col lg:overflow-hidden bg-[#F6F6F3] dark:bg-[#0E1522] text-[#0B1220] dark:text-white">
       {/* Tidewell Floating Editorial Header */}
       <header className="z-30 flex flex-wrap items-center justify-between gap-3 border-b border-[#0B1220]/[0.08] dark:border-white/10 bg-white/85 dark:bg-[#141D2E]/85 px-5 py-3 backdrop-blur-xl">
         {/* Brand Mark */}
@@ -342,30 +346,44 @@ export default function HomePage() {
       </div>
 
       {/* Main Split View */}
-      <main className="grid flex-1 min-h-0 grid-cols-1 lg:grid-cols-[1fr_400px]">
-        <section className="relative h-full min-h-[380px]">
-          {error && (
-            <div className="absolute left-5 right-5 top-4 z-20 rounded-2xl border border-[#C92A42]/30 bg-[#FFE9EC]/95 dark:bg-[#2A171F]/95 px-4 py-2.5 text-xs text-[#C92A42] dark:text-[#FF9AA7] backdrop-blur-md">
-              {error}
-            </div>
-          )}
-          <DependencyGraph
-            nodes={graphData?.nodes || []}
-            edges={graphData?.edges || []}
-            selectedId={
-              activePkg ? `packages/${activePkg._key || activePkg.key}` : undefined
-            }
-            isDark={isDark}
-            onSelectPackage={handleSelectPackage}
-          />
-        </section>
+      <main
+        className={`grid flex-1 min-h-0 grid-cols-1 ${
+          panelMode === "full"
+            ? "lg:grid-cols-1"
+            : panelMode === "wide"
+            ? "lg:grid-cols-[1fr_640px] xl:grid-cols-[42%_58%]"
+            : "lg:grid-cols-[1fr_480px] xl:grid-cols-[1fr_520px]"
+        }`}
+      >
+        {panelMode !== "full" && (
+          <section className="relative h-[430px] lg:h-full lg:min-h-0">
+            {error && (
+              <div className="absolute left-5 right-5 top-4 z-20 rounded-2xl border border-[#C92A42]/30 bg-[#FFE9EC]/95 dark:bg-[#2A171F]/95 px-4 py-2.5 text-xs text-[#C92A42] dark:text-[#FF9AA7] backdrop-blur-md">
+                {error}
+              </div>
+            )}
+            <DependencyGraph
+              nodes={graphData?.nodes || []}
+              edges={graphData?.edges || []}
+              selectedId={
+                activePkg
+                  ? `packages/${activePkg._key || activePkg.key}`
+                  : undefined
+              }
+              isDark={isDark}
+              onSelectPackage={handleSelectPackage}
+            />
+          </section>
+        )}
 
-        <section className="h-full min-h-0 overflow-hidden">
+        <section className="min-h-0 lg:h-full lg:overflow-hidden">
           <PackageForensicsPanel
             pkg={activePkg}
             blastRadius={blastData}
             typosquats={typoData}
             loading={loading}
+            panelMode={panelMode}
+            onChangePanelMode={setPanelMode}
             onSelectPackage={handleSelectPackage}
           />
         </section>
